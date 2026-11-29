@@ -1,5 +1,6 @@
 #include "prx/libSceAudioOut/include/AudioOut.hpp"
 #include "prx/libSceAudioOut/include/OutputDevice.hpp"
+#include "LauncherAudio.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <array>
@@ -150,19 +151,24 @@ static bool ensureSdlAudio() {
     return true;
 }
 
-static const char* selectedOutputDevice(const char* requested) {
-    if (requested == nullptr || *requested == '\0') return nullptr;
+static std::string selectedOutputDevice() {
+    const char* configured = std::getenv("ANYPS5_AUDIO_DEVICE");
+    const bool fromEnvironment = configured != nullptr && *configured != '\0';
+    const std::string requested = fromEnvironment ? std::string(configured) : launcher_audio::ChosenDevice(false);
+    if (requested.empty()) return {};
     const int count = SDL_GetNumAudioDevices(0);
     std::vector<std::string> names;
     for (int index = 0; index < count; ++index) {
         const char* name = SDL_GetAudioDeviceName(index, 0);
         if (name != nullptr) names.emplace_back(name);
     }
-    if (FindOutputDevice(names, requested)) return requested;
+    const auto found = fromEnvironment ? FindOutputDevice(names, requested) : launcher_audio::FindDevice(names, requested);
+    if (found) return names[*found];
     std::string listed;
     for (const auto& name : names) listed += "\n  " + name;
-    APS5_LOG_OUT("AudioOut: ANYPS5_AUDIO_DEVICE '%s' is not an output device; using the default. Output devices:%s\n", requested, listed.c_str());
-    return nullptr;
+    APS5_LOG_OUT("AudioOut: %s '%s' is not an output device; using the default. Output devices:%s\n",
+        fromEnvironment ? "ANYPS5_AUDIO_DEVICE" : "the launcher's audio output", requested.c_str(), listed.c_str());
+    return {};
 }
 
 static bool openDevice(Port& port) {
@@ -176,7 +182,8 @@ static bool openDevice(Port& port) {
     desired.samples = static_cast<Uint16>(port.samplesNum);
     desired.callback = nullptr;
     SDL_AudioSpec obtained{};
-    port.device = SDL_OpenAudioDevice(selectedOutputDevice(std::getenv("ANYPS5_AUDIO_DEVICE")), 0, &desired, &obtained, 0);
+    const std::string device = selectedOutputDevice();
+    port.device = SDL_OpenAudioDevice(device.empty() ? nullptr : device.c_str(), 0, &desired, &obtained, 0);
     if (port.device == 0) {
         return false;
     }

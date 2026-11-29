@@ -433,11 +433,13 @@ On Windows, AnyPS5 disables SDL's DirectInput controller backend by default. Set
 
 ### Host microphone selection
 
-By default, `libSceAudioIn` captures from SDL's default host input device. Set `ANYPS5_AUDIO_IN_DEVICE` to an exact capture-device name reported by SDL to select another microphone. An unset or empty value, or `default`, keeps SDL's default. If the selected name is missing, appears more than once, or cannot be opened, the game's AudioIn open call returns the invalid-device error `0x8026010F`; AnyPS5 does not silently switch to another microphone. SDL2 identifies capture devices by name, so duplicate names cannot be selected individually. The setting is read each time the game opens an AudioIn port.
+By default, `libSceAudioIn` captures from SDL's default host input device. Set `ANYPS5_AUDIO_IN_DEVICE` to an exact capture-device name reported by SDL to select another microphone. An unset or empty value uses the microphone chosen in the Port launcher, else SDL's default; `default` keeps SDL's default. If the selected name is missing, appears more than once, or cannot be opened, the game's AudioIn open call returns the invalid-device error `0x8026010F`; AnyPS5 does not silently switch to another microphone. SDL2 identifies capture devices by name, so duplicate names cannot be selected individually. The setting is read each time the game opens an AudioIn port.
 
 ```sh
 ANYPS5_AUDIO_IN_DEVICE="USB Microphone" ./app.elf
 ```
+
+The Port launcher saves the chosen speakers and microphone as `output=` and `input=` in the `[audio]` section of `input.ini`, in its settings folder (`PORT_LAUNCHER_HOME`, else `%APPDATA%\port-launcher`, `~/Library/Application Support/port-launcher` or `$XDG_CONFIG_HOME/port-launcher`, `~/.config/port-launcher`) and in `PORT_INPUT_GAME_DIR`, whose file wins key by key. `ANYPS5_AUDIO_DEVICE` and `ANYPS5_AUDIO_IN_DEVICE` take precedence. The launcher's names are matched without case; one that SDL does not list is logged with the available devices and the default device is used.
 
 ### Controller vibration strength
 

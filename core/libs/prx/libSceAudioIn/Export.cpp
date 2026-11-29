@@ -18,6 +18,8 @@
 #include <string>
 #include <string_view>
 #include <stdexcept>
+#include <vector>
+#include "LauncherAudio.hpp"
 #include "prx/libScePad/include/HostAudioInControl.hpp"
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -78,6 +80,23 @@ bool formatOf(std::uint32_t param, Format& format) {
     return true;
 }
 
+std::string launcherCaptureDevice() {
+    const std::string chosen = launcher_audio::ChosenDevice(true);
+    if (chosen.empty()) return {};
+    const int count = SDL_GetNumAudioDevices(1);
+    std::vector<std::string> names;
+    for (int index = 0; index < count; ++index) {
+        const char* name = SDL_GetAudioDeviceName(index, 1);
+        if (name != nullptr) names.emplace_back(name);
+    }
+    if (const auto found = launcher_audio::FindDevice(names, chosen)) return names[*found];
+    std::string listed;
+    for (const auto& name : names) listed += "\n  " + name;
+    APS5_LOG_OUT("AudioIn: the launcher's audio input '%s' is not a capture device; using the default. Capture devices:%s\n",
+        chosen.c_str(), listed.c_str());
+    return {};
+}
+
 SDL_AudioDeviceID openDevice(std::uint32_t freq, std::uint32_t samples, const Format& format, std::string_view requestedName) {
     if (!g_sdlAudio) {
         if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) return 0;
@@ -89,6 +108,11 @@ SDL_AudioDeviceID openDevice(std::uint32_t freq, std::uint32_t samples, const Fo
     desired.channels = format.channels;
     desired.samples = static_cast<Uint16>(samples);
     SDL_AudioSpec obtained{};
+    std::string chosenName;
+    if (requestedName.empty()) {
+        chosenName = launcherCaptureDevice();
+        requestedName = chosenName;
+    }
     auto selection = audioin::detail::selectCaptureDevice(requestedName, 0,
         [](int index) { return SDL_GetAudioDeviceName(index, 1); });
     if (selection.kind != audioin::detail::CaptureDeviceMatchKind::Default) {
