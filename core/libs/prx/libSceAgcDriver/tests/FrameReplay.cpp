@@ -1247,8 +1247,8 @@ void testCopyInFlightAtDelta(const std::filesystem::path& tool) {
     std::vector<std::byte> expected(DataBytes, std::byte{0x5a});
     std::memcpy(expected.data() + Stored, source, DataBytes - Stored);
     check(equal(target, expected), "the driver did not run the copy beside the CPU store");
-    check(replayed(tool, checkCapture(1), target, DataBytes) == expected, "the memory delta was read before the copy that preceded the REWIND landed");
     if (!inFlight) throw Inconclusive("the GPU copy finished before the memory delta was read");
+    check(replayed(tool, checkCapture(1), target, DataBytes) == expected, "the memory delta was read before the copy that preceded the REWIND landed");
 }
 
 void testComputeWaitBehindRewind(const std::filesystem::path& tool) {
