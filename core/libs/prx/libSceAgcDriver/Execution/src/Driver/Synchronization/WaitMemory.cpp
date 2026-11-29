@@ -279,7 +279,7 @@ void Driver::waitMemory(std::span<const std::uint32_t> packet, std::uint32_t que
         const auto generation = Graphics::Recorder::WriteGeneration();
         const bool changed = generation != seenGeneration || recheck;
         const bool labelDue = labelFlushDue();
-        const bool reap = sleeping && (behindCompletion || ownStoreUnlanded || ((reapAll || queue0Dormant.load(std::memory_order_relaxed)) && completionsPending()));
+        const bool reap = sleeping && (behindCompletion || ownStoreUnlanded || ((reapAll || queue0Dormant.load(std::memory_order_relaxed) || Graphics::Recorder::PendingCompletionLabels() != 0) && completionsPending()));
         if (!changed && !labelDue && !reap) return false;
 
         if (!changed && !pollTryEach()) {
