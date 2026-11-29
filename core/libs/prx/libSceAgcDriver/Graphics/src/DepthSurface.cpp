@@ -1529,6 +1529,15 @@ public:
     bool PublishToGuest(DepthReadCause cause);
     // Whether PublishToGuest has no captured planes to merge with (their capture failed or none was taken).
     bool PublicationUnavailable() const { return publicationFailure != nullptr || publication.empty(); }
+    bool GuestRewroteUnclearedPlanes() const {
+        for (std::size_t index = 0u; index < sampling.initial.size(); ++index) {
+            const auto& plane = sampling.initial[index];
+            if (index == 1u && (clearPending || clearGeneration != 0u)) continue;
+            if (index == 2u && stencilClearGeneration != 0u) continue;
+            if (!GuestMemory::UnchangedSince(plane.address, plane.bytes, clearedPlane(index) ? clearPlaneGeneration[index] : plane.generation)) return true;
+        }
+        return false;
+    }
 
     std::uint64_t written = ++depthWrites;
     std::shared_ptr<std::atomic<bool>> hostWritten = std::make_shared<std::atomic<bool>>(false);
@@ -4612,7 +4621,7 @@ VkImageView DepthSurfaceViewWithStencilWriteIntent(const Context& context, const
     split.Mark(1);
     if (surface != nullptr && surface->target.samples != 1u && surface->samplingActive) {
         for (const auto& range : surface->sampling.initial) GuestMemory::CollectWritesUncached(range.address, range.bytes);
-        if (!GuestMemory::UnchangedSinceAll(surface->sampling.initial)) {
+        if (surface->GuestRewroteUnclearedPlanes()) {
             if (surface->hostWritten->load(std::memory_order_acquire)) {
                 // When the guest wrote the planes before the host results were captured, the host
                 // drew over stale planes and nothing can be merged: the guest memory, written last,
