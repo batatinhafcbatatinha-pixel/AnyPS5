@@ -531,19 +531,53 @@ bool Pad::TryLoadInputMapping(std::string_view titleId, InputConfiguration& conf
     return true;
 }
 
-std::array<std::uint8_t, 2> Pad::StickWithDeadzone(std::int16_t x, std::int16_t y, int deadzonePercent) {
+std::array<std::uint8_t, 2> Pad::StickWithDeadzone(std::int16_t x, std::int16_t y, int deadzonePercent, int sensitivityPercent) {
     if (deadzonePercent < 0 || deadzonePercent > MaxStickDeadzonePercent) throw std::invalid_argument("Pad: stick deadzone out of range");
-    if (deadzonePercent == 0) return {stickByte(x), stickByte(y)};
+    if (sensitivityPercent < MinStickSensitivityPercent || sensitivityPercent > MaxStickSensitivityPercent) throw std::invalid_argument("Pad: stick sensitivity out of range");
+    if (deadzonePercent == 0 && sensitivityPercent == 100) return {stickByte(x), stickByte(y)};
     const double normalizedX = std::max(x / 32767.0, -1.0);
     const double normalizedY = std::max(y / 32767.0, -1.0);
     const double magnitude = std::hypot(normalizedX, normalizedY);
     const double deadzone = deadzonePercent / 100.0;
     if (magnitude <= deadzone) return {stickByte(0), stickByte(0)};
-    const double scale = (magnitude - deadzone) / (1.0 - deadzone) / magnitude;
+    const double scale = (magnitude - deadzone) / (1.0 - deadzone) / magnitude * (sensitivityPercent / 100.0);
     const auto axis = [scale](double value) {
         return stickByte(static_cast<std::int32_t>(std::lround(std::clamp(value * scale, -1.0, 1.0) * 32767.0)));
     };
     return {axis(normalizedX), axis(normalizedY)};
+}
+
+std::uint8_t Pad::TriggerWithDeadzone(std::int16_t axis, int deadzonePercent) {
+    if (deadzonePercent < 0 || deadzonePercent > MaxTriggerDeadzonePercent) throw std::invalid_argument("Pad: trigger deadzone out of range");
+    const int value = std::clamp<int>(axis, 0, 32767);
+    if (deadzonePercent == 0) return static_cast<std::uint8_t>((value * 255 + 16383) / 32767);
+    const double deadzone = deadzonePercent / 100.0;
+    const double pressed = value / 32767.0;
+    if (pressed <= deadzone) return 0;
+    return static_cast<std::uint8_t>(std::lround(std::min((pressed - deadzone) / (1.0 - deadzone), 1.0) * 255.0));
+}
+
+void Pad::ApplyLauncherInput(InputSettings& settings, const launcher_settings::Section& values) {
+    if (const auto deadzone = launcher_settings::Number(values, "stick_deadzone", 0, 50)) {
+        settings.leftStickDeadzonePercent = *deadzone;
+        settings.rightStickDeadzonePercent = *deadzone;
+    }
+    if (const auto sensitivity = launcher_settings::Number(values, "stick_sensitivity", 10, 300)) settings.stickSensitivityPercent = *sensitivity;
+    if (const auto deadzone = launcher_settings::Number(values, "trigger_deadzone", 0, 50)) settings.triggerDeadzonePercent = *deadzone;
+    if (const auto sensitivity = launcher_settings::Number(values, "mouse_sensitivity", 10, 500)) settings.mouseSensitivity = *sensitivity / 100.0;
+}
+
+std::vector<std::string> Pad::LauncherControllerMappings(const launcher_settings::Section& values) {
+    std::vector<std::string> mappings;
+    for (const auto& [key, value] : values) {
+        if (key.size() > 8 && key.starts_with("mapping.")) mappings.push_back(value);
+    }
+    return mappings;
+}
+
+std::string Pad::LauncherController(const launcher_settings::Section& values) {
+    const auto controller = launcher_settings::Value(values, "controller");
+    return launcher_settings::SameText(controller, "auto") ? std::string{} : controller;
 }
 
 std::string Pad::InputProfileName(std::string_view titleId) {
@@ -555,6 +589,7 @@ std::string Pad::InputProfileName(std::string_view titleId) {
 
 Pad::InputConfiguration Pad::LoadInputMapping(std::string_view titleId) {
     InputConfiguration configuration{{InputMapping.begin(), InputMapping.end()}, {}};
+    ApplyLauncherInput(configuration.settings, launcher_settings::Read("input"));
     const auto configured = configuredPath();
     const bool explicitPath = !configured.empty();
     const std::filesystem::path path = explicitPath ? configured : defaultConfigPath();

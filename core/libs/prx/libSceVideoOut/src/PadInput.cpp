@@ -117,9 +117,22 @@ void PadInput::openAvailableControllers() {
             return;
         }
     }
-    for (int deviceIndex = 0; deviceIndex < SDL_NumJoysticks(); ++deviceIndex) {
-        if (!SDL_IsGameController(deviceIndex)) continue;
-        openController(deviceIndex);
+    const auto launcher = launcher_settings::Read("input");
+    for (const auto& mapping : Pad::LauncherControllerMappings(launcher)) {
+        if (SDL_GameControllerAddMapping(mapping.c_str()) < 0) APS5_LOG_ERR("Pad: the launcher's controller mapping was refused: %s", SDL_GetError());
+    }
+    const auto chosen = Pad::LauncherController(launcher);
+    const auto isChosen = [&chosen](int deviceIndex) {
+        if (chosen.empty()) return false;
+        std::array<char, 33> guid{};
+        SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(deviceIndex), guid.data(), static_cast<int>(guid.size()));
+        return launcher_settings::SameText(guid.data(), chosen);
+    };
+    for (const bool chosenPass : {true, false}) {
+        for (int deviceIndex = 0; deviceIndex < SDL_NumJoysticks(); ++deviceIndex) {
+            if (!SDL_IsGameController(deviceIndex) || isChosen(deviceIndex) != chosenPass) continue;
+            openController(deviceIndex);
+        }
     }
 }
 
@@ -477,9 +490,9 @@ PadInputState PadInput::sampleController(int slot) const {
         touchpadButtonPressed |= button == Pad::PadButton::TouchPad && source != SDL_CONTROLLER_BUTTON_TOUCHPAD;
     }
 
-    const auto triggerValue = [controller](SDL_GameControllerAxis axis) {
-        const auto value = std::clamp<int>(SDL_GameControllerGetAxis(controller, axis), 0, 32767);
-        return static_cast<std::uint8_t>((value * 255 + 16383) / 32767);
+    const auto& settings = keyboardMouse.Configuration().settings;
+    const auto triggerValue = [controller, &settings](SDL_GameControllerAxis axis) {
+        return Pad::TriggerWithDeadzone(SDL_GameControllerGetAxis(controller, axis), settings.triggerDeadzonePercent);
     };
     result.analogButtonsL2 = (result.buttons & static_cast<std::uint32_t>(Pad::PadButton::L2)) != 0
         ? 255 : triggerValue(SDL_CONTROLLER_AXIS_TRIGGERLEFT);
@@ -488,11 +501,11 @@ PadInputState PadInput::sampleController(int slot) const {
     if (result.analogButtonsL2 != 0) result.buttons |= static_cast<std::uint32_t>(Pad::PadButton::L2);
     if (result.analogButtonsR2 != 0) result.buttons |= static_cast<std::uint32_t>(Pad::PadButton::R2);
 
-    const auto stick = [this, controller](SDL_GameControllerAxis xAxis, SDL_GameControllerAxis yAxis, int deadzonePercent) {
-        return Pad::StickWithDeadzone(SDL_GameControllerGetAxis(controller, xAxis), SDL_GameControllerGetAxis(controller, yAxis), deadzonePercent);
+    const auto stick = [controller, &settings](SDL_GameControllerAxis xAxis, SDL_GameControllerAxis yAxis, int deadzonePercent) {
+        return Pad::StickWithDeadzone(SDL_GameControllerGetAxis(controller, xAxis), SDL_GameControllerGetAxis(controller, yAxis), deadzonePercent, settings.stickSensitivityPercent);
     };
-    const auto left = stick(SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, keyboardMouse.Configuration().settings.leftStickDeadzonePercent);
-    const auto right = stick(SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, keyboardMouse.Configuration().settings.rightStickDeadzonePercent);
+    const auto left = stick(SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, settings.leftStickDeadzonePercent);
+    const auto right = stick(SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, settings.rightStickDeadzonePercent);
     result.sticks = {left[0], left[1], right[0], right[1]};
     switch (type) {
         case SDL_CONTROLLER_TYPE_PS5: result.deviceKind = 1; break;

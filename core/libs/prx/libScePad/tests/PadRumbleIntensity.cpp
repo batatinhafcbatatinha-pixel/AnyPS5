@@ -156,6 +156,15 @@ void EnvironmentIsReadOnceAndInvalidValuesKeepFailing() {
     Require(Pad::RumblePercent() == 30, "the value is read once for the lifetime of the process");
 }
 
+void LauncherVibrationSettings() {
+    Require(Pad::LauncherRumblePercent({}) == 100, "no launcher setting keeps full intensity");
+    Require(Pad::LauncherRumblePercent({{"vibration", "0"}, {"vibration_strength", "80"}}) == 0, "vibration off in the launcher silences the motors");
+    Require(Pad::LauncherRumblePercent({{"vibration", "1"}, {"vibration_strength", "40"}}) == 40, "the launcher's vibration strength scales the motors");
+    Require(Pad::LauncherRumblePercent({{"vibration_strength", "150"}}) == 100, "a launcher strength above 100 percent does not amplify");
+    Require(Pad::LauncherRumblePercent({{"vibration_strength", "-5"}}) == 0, "a negative launcher strength is clamped to 0");
+    Require(Pad::LauncherRumblePercent({{"vibration", "x"}, {"vibration_strength", "y"}}) == 100, "launcher values that are not numbers keep full intensity");
+}
+
 void RumbleOnFocusLossParserAcceptsOnlyZeroOrOne() {
     Require(Pad::ParseRumbleOnFocusLoss(nullptr), "an unset variable pauses rumble on focus loss");
     Require(Pad::ParseRumbleOnFocusLoss("1"), "1 pauses rumble on focus loss");
@@ -193,6 +202,7 @@ int main() {
     IntermediateIntensityScalesBothMotors();
     ParserAcceptsAndRefuses();
     EnvironmentIsReadOnceAndInvalidValuesKeepFailing();
+    LauncherVibrationSettings();
     RumbleOnFocusLossParserAcceptsOnlyZeroOrOne();
     FocusGateSuppressesOnlyWhileUnfocusedWithThePauseOn();
     FocusSequenceResumesWithTheNextPulse();

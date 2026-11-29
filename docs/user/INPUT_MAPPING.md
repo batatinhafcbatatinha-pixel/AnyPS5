@@ -133,6 +133,8 @@ RightStickDeadzone = 8
 MouseSensitivity = 2.5
 ```
 
+When the Port launcher has saved controller settings, its stick dead zone, stick sensitivity, trigger dead zone and mouse sensitivity are applied first and these settings win over them; see [Port launcher controller settings](USAGE.md#port-launcher-controller-settings).
+
 ## Controller timelines
 
 Set `APS5_PAD_INPUT_FILE` as described in [Controller input for test runs](USAGE.md#controller-input-for-test-runs), then queue an entire button sequence after the application begins reading its controller. Save a JSON file such as `menu.json`:

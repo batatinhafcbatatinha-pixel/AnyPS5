@@ -16,6 +16,7 @@
 #include "SDL_mouse.h"
 #include "SDL_scancode.h"
 
+#include "LauncherSettings.hpp"
 #include "PadInputTypes.hpp"
 
 namespace Pad {
@@ -24,6 +25,9 @@ inline constexpr int WheelPressDurationMs = 80;
 inline constexpr double DefaultMouseSensitivity = 1.0;
 inline constexpr double MaxMouseSensitivity = 10.0;
 inline constexpr int MaxStickDeadzonePercent = 90;
+inline constexpr int MaxTriggerDeadzonePercent = 90;
+inline constexpr int MinStickSensitivityPercent = 10;
+inline constexpr int MaxStickSensitivityPercent = 300;
 inline constexpr std::size_t MaxTitleIdLength = 32;
 
 struct InputSettings {
@@ -40,6 +44,8 @@ struct InputSettings {
     double keyboardRampMs = 0.0;
     double triggerRampMs = 0.0;
     bool mouseControlsRightStick = true;
+    int stickSensitivityPercent = 100;
+    int triggerDeadzonePercent = 0;
 };
 
 struct InputConfiguration {
@@ -139,7 +145,11 @@ private:
     std::uint64_t generation = 0;
 };
 
-std::array<std::uint8_t, 2> StickWithDeadzone(std::int16_t x, std::int16_t y, int deadzonePercent);
+std::array<std::uint8_t, 2> StickWithDeadzone(std::int16_t x, std::int16_t y, int deadzonePercent, int sensitivityPercent = 100);
+std::uint8_t TriggerWithDeadzone(std::int16_t axis, int deadzonePercent);
+void ApplyLauncherInput(InputSettings& settings, const launcher_settings::Section& values);
+std::vector<std::string> LauncherControllerMappings(const launcher_settings::Section& values);
+std::string LauncherController(const launcher_settings::Section& values);
 
 }
 

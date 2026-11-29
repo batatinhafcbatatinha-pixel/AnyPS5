@@ -441,9 +441,25 @@ ANYPS5_AUDIO_IN_DEVICE="USB Microphone" ./app.elf
 
 The Port launcher saves the chosen speakers and microphone as `output=` and `input=` in the `[audio]` section of `input.ini`, in its settings folder (`PORT_LAUNCHER_HOME`, else `%APPDATA%\port-launcher`, `~/Library/Application Support/port-launcher` or `$XDG_CONFIG_HOME/port-launcher`, `~/.config/port-launcher`) and in `PORT_INPUT_GAME_DIR`, whose file wins key by key. `ANYPS5_AUDIO_DEVICE` and `ANYPS5_AUDIO_IN_DEVICE` take precedence. The launcher's names are matched without case; one that SDL does not list is logged with the available devices and the default device is used.
 
+### Port launcher controller settings
+
+AnyPS5 also reads the `[input]` section of the same `input.ini` files, with the game's file winning key by key:
+
+| Key | What AnyPS5 does with it |
+|-----|--------------------------|
+| `mapping.<GUID>` | Each value is added as an SDL game controller mapping before the controllers are opened, so a remapped controller reports its buttons as the launcher shows them. |
+| `controller` | The controller with that SDL GUID is opened first at start and so becomes player 1, unless `ANYPS5_PAD_PLAYER_1_SERIAL` names another one. `auto` or no value keeps the usual order. A controller plugged in later takes the next free player. |
+| `stick_deadzone` | Dead zone of both sticks, from 0 to 50 percent. |
+| `stick_sensitivity` | Stick sensitivity, from 10 to 300 percent, applied after the dead zone. |
+| `trigger_deadzone` | Dead zone of L2 and R2, from 0 to 50 percent; the trigger travel outside it is rescaled. |
+| `mouse_sensitivity` | Mouse sensitivity, from 10 to 500 percent, which is `MouseSensitivity` from 0.1 to 5. |
+| `vibration`, `vibration_strength` | `vibration=0` turns vibration off; otherwise the strength scales it like `ANYPS5_RUMBLE`. Strengths above 100 percent are used as 100: AnyPS5 never makes vibration stronger than the game asks. |
+
+Values out of range are clamped and values that are not numbers are ignored. `LeftStickDeadzone`, `RightStickDeadzone` and `MouseSensitivity` in `anyps5-input.ini` (or its per-title profile) win over the launcher's values, and `ANYPS5_RUMBLE` wins over its vibration settings. The launcher's steering wheel keys (`wheel_*`) are not used: AnyPS5 opens only SDL game controllers and gives the game a pad, never a wheel. The settings are read once when the game starts.
+
 ### Controller vibration strength
 
-Set `ANYPS5_RUMBLE` to a whole number from `0` to `100` to scale how strongly the game's vibration reaches your controller. `100`, which is also the value when the variable is unset, passes the vibration exactly as the game asks. `0` turns vibration off: the motors never receive a nonzero request, and a rumble that was running is stopped. Values in between scale the motor strength by that percentage and apply to every connected controller.
+Set `ANYPS5_RUMBLE` to a whole number from `0` to `100` to scale how strongly the game's vibration reaches your controller. `100` passes the vibration exactly as the game asks. When the variable is unset the launcher's vibration settings apply, else `100`. `0` turns vibration off: the motors never receive a nonzero request, and a rumble that was running is stopped. Values in between scale the motor strength by that percentage and apply to every connected controller.
 
 ```sh
 ANYPS5_RUMBLE=50 ./app.elf

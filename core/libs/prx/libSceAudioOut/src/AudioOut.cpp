@@ -1,6 +1,6 @@
 #include "prx/libSceAudioOut/include/AudioOut.hpp"
 #include "prx/libSceAudioOut/include/OutputDevice.hpp"
-#include "LauncherAudio.hpp"
+#include "LauncherSettings.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <array>
@@ -154,7 +154,7 @@ static bool ensureSdlAudio() {
 static std::string selectedOutputDevice() {
     const char* configured = std::getenv("ANYPS5_AUDIO_DEVICE");
     const bool fromEnvironment = configured != nullptr && *configured != '\0';
-    const std::string requested = fromEnvironment ? std::string(configured) : launcher_audio::ChosenDevice(false);
+    const std::string requested = fromEnvironment ? std::string(configured) : launcher_settings::ChosenAudioDevice(false);
     if (requested.empty()) return {};
     const int count = SDL_GetNumAudioDevices(0);
     std::vector<std::string> names;
@@ -162,7 +162,7 @@ static std::string selectedOutputDevice() {
         const char* name = SDL_GetAudioDeviceName(index, 0);
         if (name != nullptr) names.emplace_back(name);
     }
-    const auto found = fromEnvironment ? FindOutputDevice(names, requested) : launcher_audio::FindDevice(names, requested);
+    const auto found = fromEnvironment ? FindOutputDevice(names, requested) : launcher_settings::FindDevice(names, requested);
     if (found) return names[*found];
     std::string listed;
     for (const auto& name : names) listed += "\n  " + name;

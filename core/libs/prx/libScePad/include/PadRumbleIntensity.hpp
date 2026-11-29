@@ -1,10 +1,13 @@
 #ifndef CORE_LIBS_PRX_LIBSCEPAD_PADRUMBLEINTENSITY_HPP
 #define CORE_LIBS_PRX_LIBSCEPAD_PADRUMBLEINTENSITY_HPP
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+
+#include "LauncherSettings.hpp"
 
 namespace Pad {
 
@@ -76,8 +79,17 @@ constexpr bool RumbleSuppressed(bool pauseOnFocusLoss, bool focused) {
     return pauseOnFocusLoss && !focused;
 }
 
+inline unsigned LauncherRumblePercent(const launcher_settings::Section& values) {
+    if (const auto vibration = launcher_settings::Number(values, "vibration", 0, 1); vibration && *vibration == 0) return 0;
+    if (const auto strength = launcher_settings::Number(values, "vibration_strength", 0, 200)) return std::min(static_cast<unsigned>(*strength), kRumblePercentFull);
+    return kRumblePercentFull;
+}
+
 inline unsigned RumblePercent() {
-    static const unsigned percent = ParseRumblePercent(std::getenv("ANYPS5_RUMBLE"));
+    static const unsigned percent = [] {
+        const char* configured = std::getenv("ANYPS5_RUMBLE");
+        return configured != nullptr ? ParseRumblePercent(configured) : LauncherRumblePercent(launcher_settings::Read("input"));
+    }();
     return percent;
 }
 

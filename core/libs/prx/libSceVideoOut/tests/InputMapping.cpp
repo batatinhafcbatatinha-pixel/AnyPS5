@@ -29,6 +29,31 @@ void setConfigPath(const std::filesystem::path& path) {
 #endif
 }
 
+void setEnvironment(const char* name, const std::filesystem::path& value) {
+#ifdef _WIN32
+    const std::filesystem::path variable(name);
+    require(_wputenv_s(variable.wstring().c_str(), value.wstring().c_str()) == 0, "set an environment variable");
+#else
+    require(::setenv(name, value.string().c_str(), 1) == 0, "set an environment variable");
+#endif
+}
+
+void clearEnvironment(const char* name) {
+#ifdef _WIN32
+    const std::filesystem::path variable(name);
+    require(_wputenv_s(variable.wstring().c_str(), L"") == 0, "clear an environment variable");
+#else
+    require(::unsetenv(name) == 0, "clear an environment variable");
+#endif
+}
+
+void writeText(const std::filesystem::path& path, const std::string& text) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file << text;
+    require(file.good(), "write a settings file");
+}
+
 void useConfig(const std::string& text) {
     const auto path = root / "anyps5-input.ini";
     {
@@ -577,6 +602,70 @@ void deadzoneShapesSticks() {
     require(rejected, "an out-of-range deadzone is rejected");
 }
 
+void launcherSettingsApply() {
+    std::istringstream ini("[input]\n\nstick_deadzone = 80\n\nstick_sensitivity=150\n\ntrigger_deadzone=10\n\nmouse_sensitivity=250\n\n"
+                           "controller=030000005e040000e002000000007801\n\n"
+                           "Mapping.030000005E040000E002000000007801 = 030000005e040000e002000000007801,Pad,a:b1,b:b0,\n\n"
+                           "mapping.0300000000000000000000000000000a=\n\n; mapping.03000000000000000000000000000001=x\n\n[audio]\n\nstick_deadzone=5\n\n");
+    launcher_settings::Section values;
+    launcher_settings::ReadSection(ini, "input", values);
+    Pad::InputSettings settings;
+    Pad::ApplyLauncherInput(settings, values);
+    require(settings.leftStickDeadzonePercent == 50 && settings.rightStickDeadzonePercent == 50, "the launcher's stick dead zone is clamped to its 0 to 50 range and set on both sticks");
+    require(settings.stickSensitivityPercent == 150 && settings.triggerDeadzonePercent == 10, "the launcher's stick sensitivity and trigger dead zone are taken");
+    require(settings.mouseSensitivity == 2.5, "the launcher's mouse sensitivity percentage becomes the mouse sensitivity factor");
+    const auto mappings = Pad::LauncherControllerMappings(values);
+    require(mappings.size() == 1 && mappings[0] == "030000005e040000e002000000007801,Pad,a:b1,b:b0,", "each non-empty mapping.<GUID> key is one SDL mapping; comments and empty keys are not");
+    require(Pad::LauncherController(values) == "030000005e040000e002000000007801", "the chosen controller is its GUID");
+    require(Pad::LauncherController({{"controller", "Auto"}}).empty() && Pad::LauncherController({}).empty(), "auto or no choice chooses no controller");
+    Pad::InputSettings untouched;
+    Pad::ApplyLauncherInput(untouched, {{"stick_deadzone", "abc"}, {"mouse_sensitivity", ""}});
+    require(untouched.leftStickDeadzonePercent == 0 && untouched.mouseSensitivity == Pad::DefaultMouseSensitivity && untouched.stickSensitivityPercent == 100 && untouched.triggerDeadzonePercent == 0, "values that are not numbers keep AnyPS5's defaults");
+}
+
+void launcherSettingsPrecedence() {
+    writeText(root / "launcher" / "input.ini", "[input]\n\nstick_deadzone=20\n\nmouse_sensitivity=300\n\ntrigger_deadzone=7\n\n");
+    writeText(root / "game" / "input.ini", "[input]\n\nstick_deadzone=30\n\nmouse_sensitivity=\n\n");
+    setEnvironment("PORT_INPUT_GAME_DIR", root / "game");
+    useConfig("RightStickDeadzone = 5\n\n");
+    const auto settings = Pad::LoadInputMapping().settings;
+    require(settings.leftStickDeadzonePercent == 30, "the game's input.ini wins over the launcher's key by key");
+    require(settings.rightStickDeadzonePercent == 5, "anyps5-input.ini wins over the launcher");
+    require(settings.mouseSensitivity == 3.0 && settings.triggerDeadzonePercent == 7, "an empty or missing game key keeps the launcher's value");
+    clearEnvironment("PORT_INPUT_GAME_DIR");
+    std::filesystem::remove(root / "launcher" / "input.ini");
+    require(Pad::LoadInputMapping().settings.leftStickDeadzonePercent == 0, "without launcher settings AnyPS5's defaults apply");
+}
+
+void stickSensitivityAndTriggerDeadzone() {
+    require(Pad::StickWithDeadzone(16384, 0, 0, 100) == std::array<std::uint8_t, 2>{plainStickByte(16384), 128}, "a 100 percent sensitivity keeps the raw mapping");
+    require(Pad::StickWithDeadzone(8192, 0, 0, 50) == std::array<std::uint8_t, 2>{plainStickByte(4096), 128}, "a 50 percent sensitivity halves the deflection");
+    require(Pad::StickWithDeadzone(16384, 0, 0, 200)[0] == 255, "a 200 percent sensitivity reaches the edge at half deflection");
+    require(Pad::StickWithDeadzone(3000, 0, 15, 300) == std::array<std::uint8_t, 2>{128, 128}, "the dead zone applies before the sensitivity");
+    bool rejected = false;
+    try {
+        Pad::StickWithDeadzone(0, 0, 0, 5);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    require(rejected, "an out-of-range stick sensitivity is rejected");
+    for (const std::int16_t axis : {std::int16_t{-32768}, std::int16_t{-1}, std::int16_t{0}, std::int16_t{1}, std::int16_t{1234}, std::int16_t{20000}, std::int16_t{32767}}) {
+        const int value = std::clamp<int>(axis, 0, 32767);
+        require(Pad::TriggerWithDeadzone(axis, 0) == static_cast<std::uint8_t>((value * 255 + 16383) / 32767), "a 0 trigger dead zone keeps the raw mapping");
+    }
+    require(Pad::TriggerWithDeadzone(3000, 10) == 0, "a light press inside the trigger dead zone reads released");
+    require(Pad::TriggerWithDeadzone(32767, 10) == 255, "a full press still reads fully pressed");
+    const auto half = Pad::TriggerWithDeadzone(24576, 50);
+    require(half >= 127 && half <= 128, "a press outside the trigger dead zone is rescaled");
+    rejected = false;
+    try {
+        Pad::TriggerWithDeadzone(0, 91);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    require(rejected, "an out-of-range trigger dead zone is rejected");
+}
+
 void snapshotSwap() {
     Pad::InputConfiguration first;
     first.settings.mouseSensitivity = 2.0;
@@ -751,6 +840,8 @@ void watchStampsAndDebounce() {
 int main() try {
     root = std::filesystem::temp_directory_path() / ("anyps5_input_mapping-" + std::to_string(std::random_device{}()));
     std::filesystem::create_directories(root);
+    setEnvironment("PORT_LAUNCHER_HOME", root / "launcher");
+    clearEnvironment("PORT_INPUT_GAME_DIR");
     settingsDefault();
     settingsParse();
     settingsReject();
@@ -784,6 +875,9 @@ int main() try {
     nonAsciiPaths();
     deadzoneOffMatchesRawSticks();
     deadzoneShapesSticks();
+    stickSensitivityAndTriggerDeadzone();
+    launcherSettingsApply();
+    launcherSettingsPrecedence();
     snapshotSwap();
     parserValidText();
     parserInvalidText();

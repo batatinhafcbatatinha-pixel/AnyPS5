@@ -19,7 +19,7 @@
 #include <string_view>
 #include <stdexcept>
 #include <vector>
-#include "LauncherAudio.hpp"
+#include "LauncherSettings.hpp"
 #include "prx/libScePad/include/HostAudioInControl.hpp"
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -81,7 +81,7 @@ bool formatOf(std::uint32_t param, Format& format) {
 }
 
 std::string launcherCaptureDevice() {
-    const std::string chosen = launcher_audio::ChosenDevice(true);
+    const std::string chosen = launcher_settings::ChosenAudioDevice(true);
     if (chosen.empty()) return {};
     const int count = SDL_GetNumAudioDevices(1);
     std::vector<std::string> names;
@@ -89,7 +89,7 @@ std::string launcherCaptureDevice() {
         const char* name = SDL_GetAudioDeviceName(index, 1);
         if (name != nullptr) names.emplace_back(name);
     }
-    if (const auto found = launcher_audio::FindDevice(names, chosen)) return names[*found];
+    if (const auto found = launcher_settings::FindDevice(names, chosen)) return names[*found];
     std::string listed;
     for (const auto& name : names) listed += "\n  " + name;
     APS5_LOG_OUT("AudioIn: the launcher's audio input '%s' is not a capture device; using the default. Capture devices:%s\n",
