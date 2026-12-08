@@ -1,7 +1,11 @@
 #include "prx/libkernel/System/include/ThermalSensors.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <chrono>
+#include <cstring>
+#include <mutex>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -70,13 +74,37 @@ std::vector<std::filesystem::path> SortedEntries(const std::filesystem::path& di
     return entries;
 }
 
+void ReadSensorTree(const std::filesystem::path& base, int celsius[3]);
+
 }  // namespace
 
 extern "C" void ReadThermalSensors_nid_no_patch(const char* root, int celsius[3]) {
     if (celsius == nullptr) return;
     celsius[0] = celsius[1] = celsius[2] = -1;
     if (root == nullptr) return;
-    const std::filesystem::path base(root);
+    if (std::strcmp(root, "/sys/class") != 0) {
+        ReadSensorTree(root, celsius);
+        return;
+    }
+    static std::mutex mutex;
+    static std::chrono::steady_clock::time_point readAt;
+    static std::array<int, 3> cached{-1, -1, -1};
+    static bool valid = false;
+    std::lock_guard lock(mutex);
+    const auto now = std::chrono::steady_clock::now();
+    if (!valid || now - readAt >= std::chrono::seconds(1)) {
+        int fresh[3] = {-1, -1, -1};
+        ReadSensorTree(root, fresh);
+        std::copy(std::begin(fresh), std::end(fresh), cached.begin());
+        readAt = std::chrono::steady_clock::now();
+        valid = true;
+    }
+    std::copy(cached.begin(), cached.end(), celsius);
+}
+
+namespace {
+
+void ReadSensorTree(const std::filesystem::path& base, int celsius[3]) {
 
     int gpu = -1;
     int board = -1;
@@ -117,3 +145,5 @@ extern "C" void ReadThermalSensors_nid_no_patch(const char* root, int celsius[3]
     if (celsius[0] < 0) celsius[0] = gpu;
     if (celsius[1] < 0) celsius[1] = board;
 }
+
+}  // namespace
