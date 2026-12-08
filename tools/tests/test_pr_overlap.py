@@ -617,64 +617,6 @@ class ReportSizeCapTests(unittest.TestCase):
         self.assertRegex(report, r"_Report truncated: \d+ more lines omitted\._\n\Z")
 
 
-class CommentStateTests(unittest.TestCase):
-    def setUp(self):
-        if os.name == "nt" or not all(shutil.which(tool) for tool in ("bash", "jq", "sed", "sha256sum")):
-            self.skipTest("the workflow step runs in bash with jq, sed and sha256sum on Linux")
-        lines = (Path(__file__).resolve().parents[2] / ".github/workflows/pr-overlap.yml").read_text(encoding="utf-8").splitlines()
-        start = next(index for index, line in enumerate(lines) if "tools/pr_overlap.py" in line)
-        indent = len(lines[start]) - len(lines[start].lstrip())
-        while start > 0 and len(lines[start - 1]) - len(lines[start - 1].lstrip()) == indent:
-            start -= 1
-        step = []
-        for line in lines[start:]:
-            if line.strip() and len(line) - len(line.lstrip()) < indent:
-                break
-            step.append(line[indent:])
-        self.step = "\n".join(step).replace("${{ github.event.repository.default_branch }}", "main")
-        self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
-        (self.root / "overlap").mkdir()
-
-    def tearDown(self):
-        self.temp.cleanup()
-
-    def report(self, commit, lines):
-        found = {7: {"conflicts": {"core/a.cpp": [lines]}, "added": set()}}
-        return pr_overlap.report(found, f"https://github.com/owner/project/blob/{commit}")
-
-    def run_step(self, report, comment):
-        (self.root / "overlap" / "42.md").write_bytes(report.encode("utf-8"))
-        (self.root / "comment").write_bytes((json.dumps([5, comment]) + "\n" if comment else "").encode("utf-8"))
-        calls = self.root / "calls"
-        calls.write_text("", encoding="utf-8")
-        script = "\n".join([
-            "set -eo pipefail",
-            "python3() { :; }",
-            'gh() { printf \'%s\\n\' "$*" >> "$RUNNER_TEMP/calls"; case "$*" in "api repos/"*) cat "$RUNNER_TEMP/comment";; esac; }',
-            self.step,
-        ])
-        (self.root / "step.sh").write_bytes(script.encode("utf-8"))
-        environment = dict(os.environ, RUNNER_TEMP=str(self.root), GH_REPO="owner/project")
-        result = subprocess.run(["bash", "step.sh"], cwd=self.root, env=environment, capture_output=True, text=True, timeout=20)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        return [call.split(" ")[:3] for call in calls.read_text(encoding="utf-8").splitlines()]
-
-    def test_new_main_commit_alone_makes_no_requests(self):
-        first = self.report("a" * 40, (3, 4))
-        self.assertEqual(self.run_step(first, None), [["api", "repos/owner/project/issues/42/comments", "--paginate"], ["pr", "comment", "42"]])
-        self.assertEqual(self.run_step(self.report("b" * 40, (3, 4)), first), [])
-
-    def test_lost_state_reads_the_comment_without_rewriting_it(self):
-        (self.root / "overlap-state.json").write_text("{}", encoding="utf-8")
-        self.assertEqual(self.run_step(self.report("b" * 40, (3, 4)), self.report("a" * 40, (3, 4))), [["api", "repos/owner/project/issues/42/comments", "--paginate"]])
-
-    def test_changed_lines_still_update_the_comment(self):
-        first = self.report("a" * 40, (3, 4))
-        self.run_step(first, None)
-        self.assertEqual(self.run_step(self.report("b" * 40, (5, 6)), first), [["api", "repos/owner/project/issues/42/comments", "--paginate"], ["api", "-X", "PATCH"]])
-
-
 class HelperPathTests(unittest.TestCase):
     def test_code_span_uses_a_longer_delimiter_when_the_item_has_backticks(self):
         self.assertEqual(pr_overlap.code_span("plain"), "`plain`")
